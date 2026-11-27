@@ -1,0 +1,7 @@
+/lede/
+/output/
+/imagebuilder/
+/.ccache/
+/release-assets/
+__pycache__/
+*.pyc
