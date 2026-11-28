@@ -1,0 +1,44 @@
+name: Repo Dispatcher
+
+on:
+  workflow_dispatch:
+    inputs:
+      device_set:
+        description: Build R2S only or all original devices
+        type: choice
+        options: [r2s, all]
+        default: r2s
+      branch:
+        description: LEDE branch, tag or commit
+        type: string
+        default: master
+      publish_release:
+        description: Publish firmware and separate ImageBuilder Releases
+        type: boolean
+        default: true
+      with_docker:
+        description: Also generate with-docker images
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: original-dispatch-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  firmware:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        device: ${{ fromJSON(inputs.device_set == 'all' && '["r1p","r1p-lts","r1s","r1s-h3","r2c","r2s","r4s","r4se","r5s","r5c","r6s","r6c","x86"]' || '["r2s"]') }}
+    uses: ./.github/workflows/build-firmware.yml
+    with:
+      device: ${{ matrix.device }}
+      variant: original
+      lede_ref: ${{ inputs.branch }}
+      publish_release: ${{ inputs.publish_release }}
+      with_docker: ${{ inputs.with_docker }}

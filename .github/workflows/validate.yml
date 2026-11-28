@@ -5,8 +5,8 @@ on:
     paths:
       - .github/workflows/**
       - scripts/**
-      - r2s.config.seed
-      - r2s.slim.packages
+      - '*.seed'
+      - '*.packages'
   pull_request:
   workflow_dispatch:
 
@@ -29,6 +29,6 @@ jobs:
           set -euo pipefail
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
           "$(go env GOPATH)/bin/actionlint" -shellcheck=
-          bash -n scripts/prepare-r2s.sh scripts/finish-r2s.sh
-          python3 -m py_compile scripts/fix-lede.py scripts/configure.py scripts/verify-manifest.py
-          python3 -c 'import importlib.util, pathlib; p=pathlib.Path("scripts/configure.py"); s=importlib.util.spec_from_file_location("cfg", p); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.verify_config(pathlib.Path("r2s.config.seed").read_text(), m.package_list(pathlib.Path("r2s.slim.packages")))'
+          for script in scripts/*.sh; do bash -n "$script"; done
+          python3 -m py_compile scripts/*.py
+          python3 -c 'import importlib.util, pathlib; p=pathlib.Path("scripts/configure.py"); s=importlib.util.spec_from_file_location("cfg", p); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.verify_config(pathlib.Path("r2s-ec20.config.seed").read_text(), m.package_list(pathlib.Path("r2s-ec20.slim.packages")))'
