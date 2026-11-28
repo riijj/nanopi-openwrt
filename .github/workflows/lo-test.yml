@@ -5,10 +5,15 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: Original firmware device
+        description: Firmware device (EC20 seed supports R2S only)
         type: choice
         default: r2s
         options: [r1p, r1p-lts, r1s, r1s-h3, r2c, r2s, r4s, r4se, r5s, r5c, r6s, r6c, x86]
+      variant:
+        description: Seed selection (original = device seed; ec20 = r2s-ec20.config.seed)
+        type: choice
+        default: original
+        options: [original, ec20]
       branch:
         description: LEDE branch, tag or commit
         type: string
@@ -26,7 +31,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: original-${{ github.event.client_payload.device || inputs.device || 'r2s' }}-${{ github.ref }}
+  group: build-${{ github.event.client_payload.variant || inputs.variant || 'original' }}-${{ github.event.client_payload.device || inputs.device || 'r2s' }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -34,7 +39,7 @@ jobs:
     uses: ./.github/workflows/build-firmware.yml
     with:
       device: ${{ github.event.client_payload.device || inputs.device || 'r2s' }}
-      variant: original
+      variant: ${{ github.event.client_payload.variant || inputs.variant || 'original' }}
       lede_ref: ${{ github.event.client_payload.branch || inputs.branch || 'master' }}
       publish_release: ${{ github.event_name == 'repository_dispatch' || inputs.publish_release }}
       with_docker: ${{ github.event_name == 'repository_dispatch' || inputs.with_docker }}
