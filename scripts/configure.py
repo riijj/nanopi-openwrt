@@ -131,14 +131,15 @@ def build_request(repo, device, variant, available, with_docker):
         required = package_list(repo / "r2s-ec20.slim.packages")
     else:
         required = package_list(repo / ("r2s.slim.packages" if device == "r2s" else "base.slim.packages"))
-        aliases = {"kmod-gpu-lima": "kmod-drm-lima", "wget": "wget-ssl",
-                   "wpad-basic-wolfssl": "wpad-basic-mbedtls"}
-        for old, new in aliases.items():
-            key = "CONFIG_PACKAGE_" + old
-            if old not in available and new in available and values.get(key) in ("y", "m"):
-                values["CONFIG_PACKAGE_" + new] = values.pop(key)
-        if device == "r2s":
-            values["CONFIG_PACKAGE_kmod-usb-net-rtl8152-vendor"] = "n"
+
+    aliases = {"kmod-gpu-lima": "kmod-drm-lima", "wget": "wget-ssl",
+               "wpad-basic-wolfssl": "wpad-basic-mbedtls"}
+    for old, new in aliases.items():
+        key = "CONFIG_PACKAGE_" + old
+        if old not in available and new in available and values.get(key) in ("y", "m"):
+            values["CONFIG_PACKAGE_" + new] = values.pop(key)
+    if device == "r2s":
+        values["CONFIG_PACKAGE_kmod-usb-net-rtl8152-vendor"] = "n"
     for key in list(values):
         if is_samba(key):
             values[key] = "n"
@@ -220,6 +221,13 @@ def main():
                 raise ValueError(f"Required build option lost after defconfig: {key}")
         if values.get("CONFIG_USE_APK", "n") != "n":
             raise ValueError("This workflow requires opkg/IPK packages, not APK")
+        if args.variant == "ec20":
+            for key in ("CONFIG_LIBQMI_COLLECTION_FULL", "CONFIG_BUSYBOX_CONFIG_FLOCK",
+                        "CONFIG_BUSYBOX_CONFIG_SHA256SUM", "CONFIG_BUSYBOX_CONFIG_FEATURE_MD5_SHA1_SUM_CHECK",
+                        "CONFIG_BUSYBOX_CONFIG_TAR", "CONFIG_BUSYBOX_CONFIG_FEATURE_TAR_AUTODETECT",
+                        "CONFIG_BUSYBOX_CONFIG_FEATURE_SEAMLESS_GZ", "CONFIG_BUSYBOX_CONFIG_MKTEMP"):
+                if values.get(key) != "y":
+                    raise ValueError(f"Required EC20/VoCat feature lost after defconfig: {key}")
         changed = {k: {"requested": v, "resolved": values.get(k, "n")} for k, v in requested.items() if k.startswith("CONFIG_PACKAGE_") and v in ("y", "m") and values.get(k, "n") != v}
         (report_dir / "resolved-package-changes.json").write_text(json.dumps(changed, indent=2) + "\n")
         if changed:

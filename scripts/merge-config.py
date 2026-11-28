@@ -17,7 +17,11 @@ def main():
                         help="Directory with lede.config and original r2s/common/extra seeds")
     parser.add_argument("--report", type=Path, default=None,
                         help="Optional Markdown merge report path")
+    parser.add_argument("--output", type=Path, required=True,
+                        help="Custom overlay output; do not overwrite the EC20-only seed")
     args = parser.parse_args()
+    if args.output.resolve() == (ROOT / "r2s-ec20.config.seed").resolve():
+        parser.error("r2s-ec20.config.seed is reserved for the R2S base plus EC20 dependencies")
     inputs = args.inputs
     for name in ("lede.config", "r2s.config.seed", "common.seed", "extra_packages.seed"):
         if not (inputs / name).is_file():
@@ -63,7 +67,7 @@ def main():
         merged["CONFIG_PACKAGE_" + name] = "y"
     baseline = config.load_seed(ROOT, "r2s")
     overlay = config.render_overlay(baseline, merged, required)
-    (ROOT / "r2s-ec20.config.seed").write_text(overlay, encoding="utf-8", newline="\n")
+    args.output.write_text(overlay, encoding="utf-8", newline="\n")
     report = ["# 配置合并记录", "", "输入：用户 lede/.config（快照）和原始 r2s/common/extra seeds。", "",
               "当前配置的目标、优化参数、BusyBox、库功能和包选择优先；原 seed 中当前禁用的组件转为可选包。", "",
               "构建覆盖：启用 ImageBuilder、standalone、ccache、签名；核心 slim 包强制 y。", "",
@@ -76,7 +80,7 @@ def main():
     if args.report is not None:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text("\n".join(report) + "\n", encoding="utf-8", newline="\n")
-    config.verify_config(config.render_config(config.load_seed(ROOT, "r2s", "ec20")), required)
+    config.verify_config(config.render_config(merged), required)
     print(f"Merged {len(merged)} symbols; {len(changes)} optional additions; removed {len(removed)} Samba/ksmbd selections.")
 
 
