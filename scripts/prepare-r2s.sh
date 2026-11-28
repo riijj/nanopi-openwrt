@@ -5,6 +5,8 @@ SOURCE_DIR=${SOURCE_DIR:-"$REPO_DIR/lede"}
 OUTPUT_DIR=${OUTPUT_DIR:-"$REPO_DIR/output"}
 mkdir -p "$OUTPUT_DIR/buildinfo"
 cd "$SOURCE_DIR"
+python3 "$REPO_DIR/scripts/fix-lede.py" --source "$SOURCE_DIR"
+git diff -- package/kernel/linux/modules/video.mk > "$OUTPUT_DIR/buildinfo/lede-source.patch"
 ./scripts/feeds update -a 2>&1 | tee "$OUTPUT_DIR/feeds-update.log"
 ./scripts/feeds install -a 2>&1 | tee "$OUTPUT_DIR/feeds-install.log"
 # Generate current Kconfig/package metadata before filtering stale package names.
