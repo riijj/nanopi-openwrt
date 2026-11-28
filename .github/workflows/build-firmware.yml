@@ -27,6 +27,8 @@ jobs:
     name: Compile ${{ inputs.device }} / ${{ inputs.variant }}
     runs-on: ubuntu-22.04
     timeout-minutes: 360
+    outputs:
+      release_date: ${{ steps.release-date.outputs.date }}
     defaults:
       run:
         shell: bash
@@ -40,6 +42,9 @@ jobs:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 2G
     steps:
+      - name: Set release date in Hong Kong time
+        id: release-date
+        run: echo "date=$(TZ=Asia/Hong_Kong date +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       - name: Checkout build repository
         uses: actions/checkout@v4
         with:
@@ -176,7 +181,7 @@ jobs:
 
   publish-firmware:
     name: Publish firmware Release
-    needs: images
+    needs: [compile, images]
     if: ${{ inputs.publish_release }}
     runs-on: ubuntu-22.04
     timeout-minutes: 90
@@ -184,8 +189,8 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ${{ inputs.variant == 'ec20' && 'R2S-EC20' || inputs.device }}-${{ github.run_id }}
-      RELEASE_TITLE: ${{ inputs.variant == 'ec20' && 'R2S-EC20' || inputs.device }} firmware build ${{ github.run_number }}
+      RELEASE_TAG: ${{ inputs.variant == 'ec20' && 'R2S-EC20' || inputs.device }}-${{ needs.compile.outputs.release_date }}
+      RELEASE_TITLE: ${{ inputs.variant == 'ec20' && 'R2S-EC20' || inputs.device }} firmware ${{ needs.compile.outputs.release_date }}
       ASSET_DIR: ${{ github.workspace }}/release-assets
     steps:
       - uses: actions/checkout@v4
@@ -208,8 +213,8 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ImageBuilder-${{ inputs.variant == 'ec20' && 'R2S-EC20' || inputs.device }}-${{ github.run_id }}
-      RELEASE_TITLE: ${{ inputs.variant == 'ec20' && 'R2S-EC20' || inputs.device }} standalone ImageBuilder build ${{ github.run_number }}
+      RELEASE_TAG: ImageBuilder-${{ inputs.variant == 'ec20' && 'R2S-EC20' || inputs.device }}-${{ needs.compile.outputs.release_date }}
+      RELEASE_TITLE: ${{ inputs.variant == 'ec20' && 'R2S-EC20' || inputs.device }} standalone ImageBuilder ${{ needs.compile.outputs.release_date }}
       ASSET_DIR: ${{ github.workspace }}/handoff/builder
     steps:
       - uses: actions/checkout@v4
