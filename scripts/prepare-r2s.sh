@@ -22,7 +22,8 @@ cp .config "$OUTPUT_DIR/buildinfo/lede.config"
 cp feeds.conf.default "$OUTPUT_DIR/buildinfo/feeds.conf.default"
 cp -a build-reports/. "$OUTPUT_DIR/buildinfo/"
 if [[ "$VARIANT" == ec20 ]]; then
-  cp "$REPO_DIR/r2s-ec20.config.seed" "$REPO_DIR/r2s-ec20.slim.packages" "$OUTPUT_DIR/buildinfo/"
+  cp "$REPO_DIR/common.seed" "$REPO_DIR/extra_packages.seed" "$REPO_DIR/r2s.config.seed" \
+    "$REPO_DIR/r2s-ec20.config.seed" "$REPO_DIR/r2s-ec20.slim.packages" "$OUTPUT_DIR/buildinfo/"
 else
   cp "$REPO_DIR/$DEVICE.config.seed" "$REPO_DIR/common.seed" "$REPO_DIR/extra_packages.seed" "$OUTPUT_DIR/buildinfo/"
 fi

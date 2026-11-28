@@ -65,18 +65,71 @@ def render_config(values):
     return "\n".join(f"# {k} is not set" if v == "n" else f"{k}={v}" for k, v in values.items()) + "\n"
 
 
+def load_seed(repo, device, variant="original"):
+    if not re.fullmatch(r"[a-z0-9-]+", device):
+        raise ValueError(f"Invalid device: {device}")
+    if variant not in ("original", "ec20") or (variant == "ec20" and device != "r2s"):
+        raise ValueError("EC20 configuration is for R2S")
+    filenames = ["common.seed", "extra_packages.seed", f"{device}.config.seed"]
+    if variant == "ec20":
+        filenames.append("r2s-ec20.config.seed")
+    values = {}
+    for filename in filenames:
+        values.update(parse_config((repo / filename).read_text(encoding="utf-8")))
+    return values
+
+
+def render_overlay(baseline, desired, required):
+    delta = {k: v for k, v in desired.items() if v != baseline.get(k, "n")}
+    delta.update({k: "n" for k, v in baseline.items() if k not in desired and v != "n"})
+    groups = {name: [] for name in ("EC20 / USB audio / slim core packages",
+              "Changes to inherited package selections", "Additional packages and package features",
+              "Build, target and toolchain settings", "BusyBox / VoCat applet settings",
+              "Library, kernel and other retained settings")}
+    for key, value in delta.items():
+        if key.startswith("CONFIG_PACKAGE_"):
+            if key.removeprefix("CONFIG_PACKAGE_") in required:
+                group = "EC20 / USB audio / slim core packages"
+            elif key in baseline:
+                group = "Changes to inherited package selections"
+            else:
+                group = "Additional packages and package features"
+        elif key.startswith("CONFIG_BUSYBOX_"):
+            group = "BusyBox / VoCat applet settings"
+        elif key.startswith(("CONFIG_TARGET_", "CONFIG_IB", "CONFIG_CCACHE", "CONFIG_TOOLCHAIN_")) or key in {
+                "CONFIG_DEVEL", "CONFIG_USE_APK", "CONFIG_SIGNED_PACKAGES", "CONFIG_SIGNATURE_CHECK",
+                "CONFIG_TESTING_KERNEL"}:
+            group = "Build, target and toolchain settings"
+        else:
+            group = "Library, kernel and other retained settings"
+        groups[group].append((key, value))
+    lines = ["# R2S-EC20 additions and overrides; this file is not a standalone .config.",
+             "# Inherits: common.seed -> extra_packages.seed -> r2s.config.seed.",
+             "# This file is applied last: =y installs, =m builds an optional package,",
+             "# and explicit 'is not set' disables an inherited selection.",
+             "# Unchanged selections are inherited rather than duplicated here.",
+             "# R2S-EC20 Action merges these files before make defconfig.",
+             "# Preserve user library/BusyBox settings and disable Samba/ksmbd.", ""]
+    for group, entries in groups.items():
+        if entries:
+            lines += ["# " + group, ""]
+            for key, value in sorted(entries):
+                if key in baseline:
+                    lines.append(f"# Base: {key}={baseline[key]}")
+                lines.append(f"# {key} is not set" if value == "n" else f"{key}={value}")
+            lines.append("")
+    return "\n".join(lines)
+
+
 def build_request(repo, device, variant, available, with_docker):
     if not re.fullmatch(r"[a-z0-9-]+", device):
         raise ValueError(f"Invalid device: {device}")
+    values = load_seed(repo, device, variant)
     if variant == "ec20":
         if device != "r2s":
             raise ValueError("EC20 configuration is for R2S")
-        values = parse_config((repo / "r2s-ec20.config.seed").read_text(encoding="utf-8"))
         required = package_list(repo / "r2s-ec20.slim.packages")
     else:
-        values = {}
-        for filename in ("common.seed", "extra_packages.seed", f"{device}.config.seed"):
-            values.update(parse_config((repo / filename).read_text(encoding="utf-8")))
         required = package_list(repo / ("r2s.slim.packages" if device == "r2s" else "base.slim.packages"))
         aliases = {"kmod-gpu-lima": "kmod-drm-lima", "wget": "wget-ssl",
                    "wpad-basic-wolfssl": "wpad-basic-mbedtls"}

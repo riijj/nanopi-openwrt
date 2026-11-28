@@ -31,4 +31,4 @@ jobs:
           "$(go env GOPATH)/bin/actionlint" -shellcheck=
           for script in scripts/*.sh; do bash -n "$script"; done
           python3 -m py_compile scripts/*.py
-          python3 -c 'import importlib.util, pathlib; p=pathlib.Path("scripts/configure.py"); s=importlib.util.spec_from_file_location("cfg", p); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.verify_config(pathlib.Path("r2s-ec20.config.seed").read_text(), m.package_list(pathlib.Path("r2s-ec20.slim.packages")))'
+          python3 -c 'import importlib.util, pathlib; p=pathlib.Path("scripts/configure.py"); s=importlib.util.spec_from_file_location("cfg", p); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.verify_config(m.render_config(m.load_seed(pathlib.Path("."), "r2s", "ec20")), m.package_list(pathlib.Path("r2s-ec20.slim.packages")))'
