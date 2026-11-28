@@ -222,7 +222,9 @@ def main():
         if values.get("CONFIG_USE_APK", "n") != "n":
             raise ValueError("This workflow requires opkg/IPK packages, not APK")
         if args.variant == "ec20":
-            for key in ("CONFIG_LIBQMI_COLLECTION_FULL", "CONFIG_BUSYBOX_CONFIG_FLOCK",
+            for key in ("CONFIG_LIBQMI_COLLECTION_FULL", "CONFIG_LIBQMI_WITH_MBIM_QMUX",
+                        "CONFIG_LIBQMI_WITH_QRTR_GLIB", "CONFIG_LIBCURL_HTTP", "CONFIG_LIBCURL_OPENSSL",
+                        "CONFIG_BUSYBOX_CONFIG_FLOCK",
                         "CONFIG_BUSYBOX_CONFIG_SHA256SUM", "CONFIG_BUSYBOX_CONFIG_FEATURE_MD5_SHA1_SUM_CHECK",
                         "CONFIG_BUSYBOX_CONFIG_TAR", "CONFIG_BUSYBOX_CONFIG_FEATURE_TAR_AUTODETECT",
                         "CONFIG_BUSYBOX_CONFIG_FEATURE_SEAMLESS_GZ", "CONFIG_BUSYBOX_CONFIG_MKTEMP"):
