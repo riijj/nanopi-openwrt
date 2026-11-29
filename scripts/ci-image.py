@@ -40,32 +40,46 @@ def raw_md5(path):
     return value.hexdigest()
 
 
-def package_aliases(index):
+def package_aliases(index, identities_only=False):
     aliases = {}
     for stanza in index.split('\n\n'):
         name = re.search(r'^Package: (.+)$', stanza, re.M)
         provides = re.search(r'^Provides: (.+)$', stanza, re.M)
+        abi = re.search(r'^ABIVersion: (.+)$', stanza, re.M)
+        source = re.search(r'^SourceName: (.+)$', stanza, re.M)
         if name:
             aliases[name[1]] = {name[1]}
             if provides:
-                aliases[name[1]].update(p.strip().split()[0] for p in provides[1].split(',') if p.strip())
+                provided = {p.strip().split()[0] for p in provides[1].split(',') if p.strip()}
+                if identities_only:
+                    # An ABI suffix changes the actual library package name.
+                    # Other Provides entries describe capabilities, not identity.
+                    if abi:
+                        provided = {p for p in provided if name[1] == p + abi[1]}
+                        if source and name[1] == source[1] + abi[1]:
+                            provided.add(source[1])
+                    else:
+                        provided = set()
+                aliases[name[1]].update(provided)
     return aliases
 
 
-def collect(directory, output, plan, variant, aliases=None):
+def collect(directory, output, plan, variant, aliases=None, identities=None):
     manifests = sorted(directory.glob('*.manifest'))
     if len(manifests) != 1:
         raise ValueError('Expected one image manifest')
     packages = {s.split()[0] for s in manifests[0].read_text().splitlines() if s.strip()}
+    identities = identities or {}
+    installed = set().union(*(identities.get(p, {p}) for p in packages))
     # OpenWrt appends ABI versions to library names (libustream-openssl20201210).
     # Resolve through the exact build's index; never guess by a name prefix.
     aliases = aliases or {}
     packages = set().union(*(aliases.get(p, {p}) for p in packages))
     missing = set(plan['required']) - packages
-    forbidden = set(plan['disabled_packages']) & packages
+    forbidden = set(plan['disabled_packages']) & installed
     missing |= set(plan['profiles'][variant]) - packages
     if variant != 'with-docker':
-        forbidden |= {'docker', 'dockerd', 'luci-app-docker', 'luci-app-dockerman'} & packages
+        forbidden |= {'docker', 'dockerd', 'luci-app-docker', 'luci-app-dockerman'} & installed
     if missing or forbidden:
         raise ValueError(f'Manifest missing required {sorted(missing)}; forbidden {sorted(forbidden)}')
     output.mkdir(parents=True, exist_ok=True)
@@ -123,5 +137,6 @@ if __name__ == '__main__':
         if not prepare(args.builder, plan, args.variant):
             raise SystemExit(0)
     else:
-        aliases = package_aliases(args.index.read_text()) if args.index else {}
-        collect(args.bin, args.output, plan, args.variant, aliases)
+        index = args.index.read_text() if args.index else ''
+        collect(args.bin, args.output, plan, args.variant,
+                package_aliases(index), package_aliases(index, identities_only=True))

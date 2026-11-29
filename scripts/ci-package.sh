@@ -30,13 +30,12 @@ if [[ "$IMAGE_VARIANT" == slim ]]; then
   # Preserve the original slim local-feed behavior without privileged bind mounts.
   cp -al packages custom-files/local_feed
 fi
-make image PROFILE="$(cat selected.profile)" PACKAGES="$(cat selected.packages)" \
-  BIN_DIR="$PWD/generated" FILES="$PWD/custom-files" ADD_LOCAL_KEY=1 \
-  EXTRA_IMAGE_NAME="$IMAGE_VARIANT" 2>&1 | tee "$REPO_DIR/release/$IMAGE_VARIANT.log"
+bash "$REPO_DIR/scripts/ci-build-image.sh"
 python3 "$REPO_DIR/scripts/ci-image.py" collect --bin "$PWD/generated" \
   --output "$REPO_DIR/release" --plan "$PLAN" --variant "$IMAGE_VARIANT" --index "$PWD/packages/Packages"
+NAME=$(python3 -c 'import json,sys;p=json.load(open(sys.argv[1]));print(p["name"]+"-"+p["date"])' "$PLAN")
+cp selected.rootfs-size "$REPO_DIR/release/$NAME-$IMAGE_VARIANT-rootfs-size.txt"
 if [[ "$IMAGE_VARIANT" == slim ]]; then
-  NAME=$(python3 -c 'import json,sys;p=json.load(open(sys.argv[1]));print(p["name"]+"-"+p["date"])' "$PLAN")
   cp -a "$REPO_DIR/handoff/buildinfo" buildinfo
   cat > packages/INSTALL.txt <<'EOF'
 Extract this matching package feed to persistent router storage.
