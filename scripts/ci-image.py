@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Prepare one ImageBuilder profile and validate/collect its output."""
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import zlib
+from pathlib import Path
+
+
+def image_name(plan, variant):
+    suffix = {'slim': '-slim', 'normal': '', 'with-docker': '-with-docker'}[variant]
+    return plan['name'] + suffix + '-' + plan['date']
+
+
+def choose_image(directory):
+    for pattern in ('*ext4*sysupgrade.img.gz', '*ext4*sdcard.img.gz',
+                    '*ext4*combined.img.gz', '*ext4*combined-efi.img.gz'):
+        matches = sorted(directory.glob(pattern))
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise ValueError('Ambiguous images: ' + str(matches))
+    raise ValueError('No supported ext4 SD/sysupgrade image: ' + str(directory))
+
+
+def raw_md5(path):
+    decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    value = hashlib.md5()
+    with path.open('rb') as stream:
+        while not decoder.eof:
+            pending = stream.read(1024 * 1024)
+            if not pending:
+                raise ValueError('Truncated gzip image')
+            while pending and not decoder.eof:
+                value.update(decoder.decompress(pending, 1024 * 1024))
+                pending = decoder.unconsumed_tail
+    # Rockchip fwtool upgrade metadata may follow the gzip member.
+    return value.hexdigest()
+
+
+def package_aliases(index):
+    aliases = {}
+    for stanza in index.split('\n\n'):
+        name = re.search(r'^Package: (.+)$', stanza, re.M)
+        provides = re.search(r'^Provides: (.+)$', stanza, re.M)
+        if name:
+            aliases[name[1]] = {name[1]}
+            if provides:
+                aliases[name[1]].update(p.strip().split()[0] for p in provides[1].split(',') if p.strip())
+    return aliases
+
+
+def collect(directory, output, plan, variant, aliases=None):
+    manifests = sorted(directory.glob('*.manifest'))
+    if len(manifests) != 1:
+        raise ValueError('Expected one image manifest')
+    packages = {s.split()[0] for s in manifests[0].read_text().splitlines() if s.strip()}
+    # OpenWrt appends ABI versions to library names (libustream-openssl20201210).
+    # Resolve through the exact build's index; never guess by a name prefix.
+    aliases = aliases or {}
+    packages = set().union(*(aliases.get(p, {p}) for p in packages))
+    missing = set(plan['required']) - packages
+    forbidden = set(plan['disabled_packages']) & packages
+    missing |= set(plan['profiles'][variant]) - packages
+    if variant != 'with-docker':
+        forbidden |= {'docker', 'dockerd', 'luci-app-docker', 'luci-app-dockerman'} & packages
+    if missing or forbidden:
+        raise ValueError(f'Manifest missing required {sorted(missing)}; forbidden {sorted(forbidden)}')
+    output.mkdir(parents=True, exist_ok=True)
+    name = image_name(plan, variant)
+    dest = output / (name + '.img.gz')
+    shutil.copyfile(choose_image(directory), dest)
+    digest = hashlib.md5()
+    sha256 = hashlib.sha256()
+    with dest.open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(block)
+            sha256.update(block)
+    (output / (name + '.img.gz.md5')).write_text(f'{digest.hexdigest()}  {name}.img.gz\n')
+    (output / (name + '.img.md5')).write_text(f'{raw_md5(dest)}  {name}.img\n')
+    (output / (name + '.img.gz.sha256')).write_text(f'{sha256.hexdigest()}  {name}.img.gz\n')
+    shutil.copyfile(manifests[0], output / (name + '.manifest'))
+
+
+def prepare(builder, plan, variant):
+    if variant not in plan['profiles']:
+        print('This device does not request a Docker image')
+        return False
+    repositories = (builder / 'repositories.conf').read_text()
+    if any(s.strip().startswith(('src ', 'src/gz ')) and 'file:' not in s
+           for s in repositories.splitlines()):
+        raise ValueError('Standalone ImageBuilder unexpectedly has remote package feeds')
+    target = builder / 'include/target.mk'
+    target.write_text(target.read_text() + '\n# Explicit profile package lists.\nDEFAULT_PACKAGES :=\n')
+    packages = plan['profiles'][variant]
+    (builder / 'selected.packages').write_text(' '.join(packages) + '\n')
+    (builder / 'selected.profile').write_text(plan['profile'] + '\n')
+    files = builder / 'custom-files'
+    (files / 'etc/opkg').mkdir(parents=True, exist_ok=True)
+    # Generate SSH host keys on the router; do not copy repository host keys.
+    (files / 'etc/opkg/distfeeds.conf').write_text('# Use packages from this exact build.\n')
+    if variant == 'slim':
+        (files / 'etc/opkg/customfeeds.conf').write_text('src/gz local_build file:///local_feed\n')
+    else:
+        (files / 'etc/opkg/customfeeds.conf').write_text('# Register the matching exported package feed here.\n')
+    return True
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('mode', choices=('prepare', 'collect'))
+    parser.add_argument('--plan', type=Path, required=True)
+    parser.add_argument('--variant', choices=('slim', 'normal', 'with-docker'), required=True)
+    parser.add_argument('--builder', type=Path)
+    parser.add_argument('--bin', type=Path)
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--index', type=Path)
+    args = parser.parse_args()
+    plan = json.loads(args.plan.read_text())
+    if args.mode == 'prepare':
+        if not prepare(args.builder, plan, args.variant):
+            raise SystemExit(0)
+    else:
+        aliases = package_aliases(args.index.read_text()) if args.index else {}
+        collect(args.bin, args.output, plan, args.variant, aliases)

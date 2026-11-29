@@ -1,0 +1,116 @@
+name: LEDE compilation stage
+on:
+  workflow_call:
+    inputs:
+      stage:
+        type: string
+        required: true
+      build_name:
+        type: string
+        required: true
+      previous_state:
+        type: string
+        required: true
+      final_attempt:
+        type: boolean
+        default: false
+    outputs:
+      complete:
+        value: ${{ jobs.compile.outputs.complete }}
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    outputs:
+      complete: ${{ steps.build.outputs.complete }}
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/lede/.ccache
+      CCACHE_MAXSIZE: 2G
+      BUILD_STAGE: ${{ inputs.stage == 'toolchain' && 'toolchain' || 'firmware' }}
+      BUILD_ATTEMPT: ${{ inputs.stage }}
+      BUILD_BUDGET: 220m
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free runner disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: actions/download-artifact@v4
+        timeout-minutes: 15
+        with:
+          name: ${{ inputs.previous_state }}
+          path: state
+      - name: Restore compilation state
+        timeout-minutes: 20
+        run: bash scripts/ci-checkpoint.sh restore
+      - name: Install current upstream host dependencies
+        timeout-minutes: 15
+        run: |
+          python3 scripts/ci-dependencies.py --readme lede/README.md --fallback .github/build-dependencies.packages > /tmp/lede-dependencies.txt
+          mapfile -t packages < /tmp/lede-dependencies.txt
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+      - uses: actions/cache/restore@v4
+        id: compiler-cache
+        timeout-minutes: 10
+        with:
+          path: lede/.ccache
+          key: ccache-v3-${{ runner.os }}-${{ hashFiles('lede/.config') }}-${{ github.run_id }}-${{ inputs.stage }}
+          restore-keys: |
+            ccache-v3-${{ runner.os }}-${{ hashFiles('lede/.config') }}-${{ github.run_id }}-
+            ccache-v3-${{ runner.os }}-${{ hashFiles('lede/.config') }}-
+      - name: Compile with a resumable time budget
+        id: build
+        run: bash scripts/ci-compile.sh
+      - name: Save compiler cache before job deadline
+        if: ${{ always() && steps.build.outcome != 'skipped' && !cancelled() }}
+        timeout-minutes: 10
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: lede/.ccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+      - name: Collect completed ImageBuilder
+        if: ${{ inputs.stage != 'toolchain' && steps.build.outputs.complete == 'true' }}
+        timeout-minutes: 10
+        run: bash scripts/ci-collect.sh
+      - name: Save state for continuation
+        if: ${{ inputs.stage == 'toolchain' || steps.build.outputs.complete == 'false' }}
+        timeout-minutes: 20
+        run: bash scripts/ci-checkpoint.sh save
+      - name: Upload continuation state
+        if: ${{ inputs.stage == 'toolchain' || steps.build.outputs.complete == 'false' }}
+        timeout-minutes: 20
+        uses: actions/upload-artifact@v4
+        with:
+          name: state-${{ inputs.build_name }}-${{ inputs.stage }}
+          path: state/lede-state.tar.zst
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+      - name: Hand off ImageBuilder
+        if: ${{ inputs.stage != 'toolchain' && steps.build.outputs.complete == 'true' }}
+        timeout-minutes: 20
+        uses: actions/upload-artifact@v4
+        with:
+          name: compiled-${{ inputs.build_name }}-imagebuilder
+          path: handoff/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - name: Upload compilation diagnostics
+        if: ${{ always() && !cancelled() }}
+        timeout-minutes: 10
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ inputs.build_name }}-${{ inputs.stage }}
+          path: |
+            output/
+            lede/logs/
+          compression-level: 1
+          retention-days: 7
+      - name: Check final compilation budget
+        if: ${{ inputs.final_attempt && steps.build.outputs.complete != 'true' }}
+        run: |
+          echo '::error::Final continuation budget exhausted; check package logs. Saved state remains available.'
+          exit 1
