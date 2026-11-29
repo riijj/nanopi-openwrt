@@ -1,8 +1,0 @@
-/lede/
-/output/
-/imagebuilder/
-/.ccache/
-/release-assets/
-/handoff/
-__pycache__/
-*.pyc

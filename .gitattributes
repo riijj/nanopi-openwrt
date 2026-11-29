@@ -1,6 +1,0 @@
-*.sh text eol=lf
-*.py text eol=lf
-*.yml text eol=lf
-*.seed text eol=lf
-*.packages text eol=lf
-*.md text eol=lf
