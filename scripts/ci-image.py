@@ -14,6 +14,23 @@ def image_name(plan, variant):
     return plan['name'] + suffix + '-' + plan['date']
 
 
+def verify_release(directory, plan):
+    if not {'slim', 'normal'} <= plan['profiles'].keys():
+        raise ValueError('Release plan must include slim and normal images')
+    expected = []
+    for variant in plan['profiles']:
+        name = image_name(plan, variant)
+        expected.extend(name + suffix for suffix in
+                        ('.img.gz', '.img.gz.md5', '.img.md5', '.img.gz.sha256', '.manifest'))
+    name = plan['name'] + '-' + plan['date']
+    expected.extend(name + suffix for suffix in ('-packages.tar.gz', '-buildinfo.tar.gz'))
+    missing = [name for name in expected if not (directory / name).is_file()
+               or (directory / name).stat().st_size == 0]
+    if missing:
+        raise ValueError('Release assets missing or empty: ' + ', '.join(missing))
+    print(f'Validated {len(expected)} required Release assets')
+
+
 def choose_image(directory):
     for pattern in ('*ext4*sysupgrade.img.gz', '*ext4*sdcard.img.gz',
                     '*ext4*combined.img.gz', '*ext4*combined-efi.img.gz'):
@@ -124,7 +141,7 @@ def prepare(builder, plan, variant):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=('prepare', 'collect'))
+    parser.add_argument('mode', choices=('prepare', 'collect', 'verify-release'))
     parser.add_argument('--plan', type=Path, required=True)
     parser.add_argument('--variant', choices=('slim', 'normal', 'with-docker'), required=True)
     parser.add_argument('--builder', type=Path)
@@ -136,7 +153,9 @@ if __name__ == '__main__':
     if args.mode == 'prepare':
         if not prepare(args.builder, plan, args.variant):
             raise SystemExit(0)
-    else:
+    elif args.mode == 'collect':
         index = args.index.read_text() if args.index else ''
         collect(args.bin, args.output, plan, args.variant,
                 package_aliases(index), package_aliases(index, identities_only=True))
+    else:
+        verify_release(args.output, plan)

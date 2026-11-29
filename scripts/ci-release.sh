@@ -6,8 +6,7 @@ NAME=$(python3 -c 'import json,sys;p=json.load(open(sys.argv[1]));print(p["name"
 DATE=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["date"])' "$PLAN")
 cd "$REPO_DIR/release"
 find . -maxdepth 1 -name '*.log' -delete
-mapfile -t images < <(find . -maxdepth 1 -name '*.img.gz' -printf '%f\n' | sort)
-(( ${#images[@]} >= 2 )) || { echo '::error::Missing slim/normal images'; exit 1; }
+python3 "$REPO_DIR/scripts/ci-image.py" verify-release --plan "$PLAN" --variant normal --output "$PWD"
 sha256sum ./*.img.gz ./*.tar.gz > "$NAME-SHA256SUMS"
 cat > "$NAME-SOURCE.txt" <<EOF
 Upstream: https://github.com/coolsnowwolf/lede
@@ -29,7 +28,21 @@ ensure_release() {
       gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null
   fi
 }
-ensure_release "$TAG" "$DATE 自动发布" 'NanoPi firmware built from current LEDE. See source information and manifests.'
+NOTES="$REPO_DIR/firmware-release-notes.txt"
+cat > "$NOTES" <<EOF
+NanoPi firmware built from current coolsnowwolf/lede.
+
+Three image variants (when enabled by the seed): slim, normal, and with-docker.
+Each image includes compressed-image MD5, raw-image MD5, SHA256, and a software manifest.
+Slim embeds matching optional IPKs at /local_feed; normal installs selected apps; with-docker adds Docker.
+Matching IPKs and build information are attached separately.
+Standalone ImageBuilder: https://github.com/$GITHUB_REPOSITORY/releases/tag/ImageBuilder-$DATE
+
+LEDE commit: $(cat "$REPO_DIR/handoff/buildinfo/lede.commit")
+Build date (Asia/Hong_Kong): $DATE
+EOF
+ensure_release "$TAG" "$DATE 自动发布" 'NanoPi firmware built from current LEDE.'
+gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$DATE 自动发布" --notes-file "$NOTES" --latest
 gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber ./*
 mkdir -p "$REPO_DIR/builder-release"
 cp "$REPO_DIR/handoff/builder/"*imagebuilder*.tar.xz "$REPO_DIR/builder-release/$NAME-imagebuilder.tar.xz"
@@ -37,4 +50,5 @@ cd "$REPO_DIR/builder-release"
 sha256sum ./*.tar.xz > "$NAME-imagebuilder-SHA256SUMS"
 TAG="ImageBuilder-$DATE"
 ensure_release "$TAG" "ImageBuilder $DATE" 'Matching standalone ImageBuilder; firmware is in the date Release.'
+gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --latest=false
 gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber ./*
