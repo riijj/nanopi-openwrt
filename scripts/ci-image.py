@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Prepare one ImageBuilder profile and validate/collect its output."""
 import argparse
-import hashlib
 import json
 import re
 import shutil
@@ -21,7 +20,7 @@ def verify_release(directory, plan):
     for variant in plan['profiles']:
         name = image_name(plan, variant)
         expected.extend(name + suffix for suffix in
-                        ('.img.gz', '.img.gz.md5', '.img.md5', '.img.gz.sha256', '.manifest'))
+                        ('.img.gz', '.manifest'))
     name = plan['name'] + '-' + plan['date']
     expected.extend(name + suffix for suffix in ('-packages.tar.gz', '-buildinfo.tar.gz'))
     missing = [name for name in expected if not (directory / name).is_file()
@@ -42,19 +41,17 @@ def choose_image(directory):
     raise ValueError('No supported ext4 SD/sysupgrade image: ' + str(directory))
 
 
-def raw_md5(path):
+def validate_gzip_image(path):
     decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
-    value = hashlib.md5()
     with path.open('rb') as stream:
         while not decoder.eof:
             pending = stream.read(1024 * 1024)
             if not pending:
                 raise ValueError('Truncated gzip image')
             while pending and not decoder.eof:
-                value.update(decoder.decompress(pending, 1024 * 1024))
+                decoder.decompress(pending, 1024 * 1024)
                 pending = decoder.unconsumed_tail
     # Rockchip fwtool upgrade metadata may follow the gzip member.
-    return value.hexdigest()
 
 
 def package_aliases(index, identities_only=False):
@@ -102,16 +99,9 @@ def collect(directory, output, plan, variant, aliases=None, identities=None):
     output.mkdir(parents=True, exist_ok=True)
     name = image_name(plan, variant)
     dest = output / (name + '.img.gz')
-    shutil.copyfile(choose_image(directory), dest)
-    digest = hashlib.md5()
-    sha256 = hashlib.sha256()
-    with dest.open('rb') as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b''):
-            digest.update(block)
-            sha256.update(block)
-    (output / (name + '.img.gz.md5')).write_text(f'{digest.hexdigest()}  {name}.img.gz\n')
-    (output / (name + '.img.md5')).write_text(f'{raw_md5(dest)}  {name}.img\n')
-    (output / (name + '.img.gz.sha256')).write_text(f'{sha256.hexdigest()}  {name}.img.gz\n')
+    source = choose_image(directory)
+    validate_gzip_image(source)
+    shutil.copyfile(source, dest)
     shutil.copyfile(manifests[0], output / (name + '.manifest'))
 
 
