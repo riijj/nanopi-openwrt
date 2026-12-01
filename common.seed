@@ -97,3 +97,18 @@ CONFIG_PACKAGE_snmpd=y
 CONFIG_PACKAGE_upx=y
 CONFIG_PACKAGE_usb-modeswitch=y
 CONFIG_PACKAGE_wget=y
+
+# 常用网络诊断与终端工具，预装到 slim、普通版和 Docker 版。
+CONFIG_PACKAGE_tcpdump=y
+CONFIG_PACKAGE_tcping=y
+CONFIG_PACKAGE_tcpping=y
+CONFIG_PACKAGE_iperf3=y
+CONFIG_PACKAGE_mtr-nojson=y
+CONFIG_PACKAGE_bind-dig=y
+CONFIG_PACKAGE_tmux=y
+CONFIG_PACKAGE_jq=y
+CONFIG_PACKAGE_coreutils-base64=y
+
+# 网络唤醒命令行工具，依赖由 LEDE 自动选择。
+CONFIG_PACKAGE_etherwake=y
+CONFIG_PACKAGE_wakeonlan=y
