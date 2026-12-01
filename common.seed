@@ -77,6 +77,9 @@ CONFIG_PACKAGE_htop=y
 CONFIG_PACKAGE_iptables-mod-conntrack-extra=y
 CONFIG_PACKAGE_iptables-mod-ipopt=y
 CONFIG_PACKAGE_iptables-mod-tproxy=y
+# nftables 透明代理基础模块，显式预装，避免仅由 LuCI 应用间接选择后被镜像包清单遗漏。
+CONFIG_PACKAGE_kmod-nft-tproxy=y
+CONFIG_PACKAGE_kmod-nft-socket=y
 CONFIG_PACKAGE_ipv6helper=y
 CONFIG_PACKAGE_kmod-fast-classifier=y
 CONFIG_PACKAGE_kmod-fs-f2fs=y
