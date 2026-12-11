@@ -84,6 +84,7 @@ CONFIG_LIBCURL_OPENSSL=y
 CONFIG_PACKAGE_ubox=y
 CONFIG_PACKAGE_sms-tool=y
 CONFIG_PACKAGE_picocom=y
+CONFIG_PACKAGE_minicom=y
 CONFIG_PACKAGE_usbutils=y
 
 # VoCat 安装脚本使用的 BusyBox 命令
