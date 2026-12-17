@@ -113,6 +113,16 @@ def prepare(builder, plan, variant):
     if any(s.strip().startswith(('src ', 'src/gz ')) and 'file:' not in s
            for s in repositories.splitlines()):
         raise ValueError('Standalone ImageBuilder unexpectedly has remote package feeds')
+    # LEDE leaves a bare semicolon when IB=1 suppresses this status update.
+    # A shell no-op keeps the branch valid and preserves non-IB behavior.
+    rootfs = builder / 'include/rootfs.mk'
+    rootfs_text = rootfs.read_text()
+    empty_branch = '$(if $(IB),,awk -i inplace'
+    if rootfs_text.count(empty_branch) > 1:
+        raise ValueError('Ambiguous ImageBuilder rootfs status-update workaround')
+    if empty_branch in rootfs_text:
+        rootfs.write_text(rootfs_text.replace(empty_branch, '$(if $(IB),:,awk -i inplace'))
+        print('Fixed empty shell branch in ImageBuilder rootfs preparation')
     target = builder / 'include/target.mk'
     target.write_text(target.read_text() + '\n# Explicit profile package lists.\nDEFAULT_PACKAGES :=\n')
     packages = plan['profiles'][variant]
